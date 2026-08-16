@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { NodeField } from "@/components/animations/NodeField";
 
 const BOOT_LINES = [
   "sistema iniciando",
@@ -38,7 +39,9 @@ export function Hero() {
       id="top"
       className="relative flex min-h-svh flex-col justify-center overflow-hidden px-6"
     >
-      <div className="mx-auto w-full max-w-6xl">
+      <NodeField className="absolute inset-0 h-full w-full opacity-70" />
+
+      <div className="relative mx-auto w-full max-w-6xl">
         {!showName && (
           <p className="font-mono text-sm text-muted">
             <span className="text-accent">&gt;</span> {BOOT_LINES[bootIndex]}

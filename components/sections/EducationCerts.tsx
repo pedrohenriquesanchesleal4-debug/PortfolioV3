@@ -2,7 +2,7 @@ import { Reveal } from "@/components/animations/Reveal";
 import { certifications, education } from "@/data/experience";
 
 export function EducationCerts() {
-  const primary = certifications.filter((c) => c.primary);
+  const primary = certifications.find((c) => c.primary);
   const rest = certifications.filter((c) => !c.primary);
 
   return (
@@ -15,24 +15,30 @@ export function EducationCerts() {
           </h3>
           <p className="mt-1 text-muted">{education.institution}</p>
           <p className="mt-1 font-mono text-sm text-muted">{education.period}</p>
+          <p className="mt-4 inline-block border border-border px-2 py-1 font-mono text-xs text-muted">
+            {education.note}
+          </p>
         </Reveal>
 
         <Reveal delay={0.1}>
-          <p className="font-mono text-xs font-semibold uppercase tracking-wider text-accent">certificações</p>
-          <ul className="mt-4 space-y-2">
-            {primary.map((c) => (
-              <li key={c.name} className="text-lg font-medium">
-                {c.name}
-              </li>
-            ))}
-          </ul>
-          <ul className="mt-4 flex flex-wrap gap-2">
-            {rest.map((c) => (
-              <li
-                key={c.name}
-                className="border border-border px-2 py-1 font-mono text-xs text-muted"
-              >
-                {c.name}
+          <p className="font-mono text-xs font-semibold uppercase tracking-wider text-accent">
+            certificações
+          </p>
+
+          {primary && (
+            <div className="mt-4">
+              <p className="text-lg font-medium">{primary.items[0]}</p>
+              <p className="mt-1 font-mono text-xs text-muted">{primary.issuer}</p>
+            </div>
+          )}
+
+          <ul className="mt-6 space-y-4">
+            {rest.map((cert) => (
+              <li key={cert.issuer}>
+                <p className="font-mono text-xs text-foreground">{cert.issuer}</p>
+                <p className="mt-1 text-sm leading-relaxed text-muted">
+                  {cert.items.join(" · ")}
+                </p>
               </li>
             ))}
           </ul>

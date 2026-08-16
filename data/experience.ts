@@ -13,33 +13,67 @@ export const experience: ExperienceEntry[] = [
     org: "ANASPS",
     period: "Agosto 2026 · atual",
     context:
-      "Desenvolvimento e manutenção de sistemas internos, com front-end reativo e integração entre serviços.",
+      "Desenvolvimento e manutenção de sistemas corporativos web utilizados internamente pela associação, transitando entre front-end e back-end.",
     responsibilities: [
-      "Desenvolvimento de front-end reativo",
-      "Construção e consumo de APIs RESTful",
-      "Integração entre sistemas",
-      "Modelagem e manutenção de banco de dados",
-      "Diagnóstico e correção de bugs",
-      "Colaboração via Git/GitHub",
+      "Front-end reativo com React e TypeScript",
+      "APIs RESTful em PHP e Laravel, incluindo novas APIs internas",
+      "Modelagem e otimização de consultas e schemas em MySQL",
+      "Diagnóstico e correção de bugs em produção",
+      "Colaboração via Git/GitHub em fluxo de trabalho diário",
     ],
     stack: ["React", "TypeScript", "PHP", "Laravel", "MySQL", "Git"],
   },
 ];
 
 export const education = {
-  course: "Análise e Desenvolvimento de Sistemas",
+  course: "Tecnólogo em Análise e Desenvolvimento de Sistemas",
   institution: "Universidade Católica de Brasília (UCB)",
-  period: "2026 · 2028",
+  period: "Fev 2026 · Jul 2028",
+  note: "Bolsista ProUni",
 };
 
-export const certifications = [
-  { name: "Microsoft Azure AI Fundamentals: AI-900", primary: true },
-  { name: "Power BI", primary: false },
-  { name: "Banco de Dados", primary: false },
-  { name: "Desenvolvimento Web", primary: false },
-  { name: "Engenharia de Prompt", primary: false },
-  { name: "AI Fluency", primary: false },
-  { name: "Claude Platform", primary: false },
-  { name: "Claude Code", primary: false },
-  { name: "Skills do Futuro / IA", primary: false },
+export type Certification = {
+  issuer: string;
+  items: string[];
+  primary: boolean;
+};
+
+export const certifications: Certification[] = [
+  {
+    issuer: "Microsoft Certified",
+    items: ["Azure AI Fundamentals (AI-900)"],
+    primary: true,
+  },
+  {
+    issuer: "Alura",
+    items: [
+      "Trilhas Inovação & Gestão e Inteligência Artificial (116h): Scrum, Kanban, Gestão Ágil, Comunicação, Oratória, Engenharia de Prompt para IA Generativa",
+    ],
+    primary: false,
+  },
+  {
+    issuer: "Fundação Bradesco",
+    items: [
+      "Análise de Dados com Power BI",
+      "Administração de Banco de Dados Relacional",
+      "Desenvolvimento Web Completo (HTML, CSS e JavaScript)",
+      "Fundamentos de TI: Hardware e Software",
+    ],
+    primary: false,
+  },
+  {
+    issuer: "Trilhas Católica (UCB)",
+    items: ["Engenharia de Prompt (Nível Básico)"],
+    primary: false,
+  },
+  {
+    issuer: "Santander Imersão Digital",
+    items: ["Skills do Futuro e IA"],
+    primary: false,
+  },
+  {
+    issuer: "Anthropic",
+    items: ["AI Fluency: Framework & Foundations", "Claude Platform 101", "Claude Code 101"],
+    primary: false,
+  },
 ];

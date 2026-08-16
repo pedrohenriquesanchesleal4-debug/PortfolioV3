@@ -5,47 +5,59 @@ import Link from "next/link";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { izanagi } from "@/data/izanagi";
+import { Reveal } from "@/components/animations/Reveal";
+import { NodeField } from "@/components/animations/NodeField";
 
 gsap.registerPlugin(ScrollTrigger);
 
 export function IzanagiCase() {
-  const sectionRef = useRef<HTMLDivElement>(null);
+  const pinRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
 
   useEffect(() => {
-    const section = sectionRef.current;
-    if (!section) return;
+    const pinTarget = pinRef.current;
+    if (!pinTarget) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
     const steps = izanagi.pipeline.length;
 
     const ctx = gsap.context(() => {
       ScrollTrigger.create({
-        trigger: section,
+        trigger: pinTarget,
         start: "top top",
-        end: `+=${steps * 420}`,
+        end: `+=${steps * 380}`,
         pin: true,
+        pinSpacing: true,
         scrub: 0.6,
         onUpdate: (self) => {
           const idx = Math.min(steps - 1, Math.floor(self.progress * steps));
           setActive(idx);
         },
       });
-    }, section);
+    }, pinTarget);
 
     return () => ctx.revert();
   }, []);
 
   return (
-    <section id="izanagi" ref={sectionRef} className="relative bg-background-raised">
-      <div className="mx-auto flex min-h-svh max-w-6xl flex-col justify-center px-6 py-24">
-        <p className="font-mono text-xs text-accent">03 · o grande momento</p>
-        <h2 className="mt-4 max-w-3xl text-4xl font-semibold leading-tight tracking-tight sm:text-5xl lg:text-6xl">
+    <section id="izanagi" className="relative bg-background-raised">
+      <div className="mx-auto max-w-6xl px-6 pt-24">
+        <Reveal>
+          <p className="font-mono text-xs text-accent">03 · o grande momento</p>
+        </Reveal>
+        <Reveal delay={0.05} as="h2" className="mt-4 max-w-3xl text-4xl font-semibold leading-tight tracking-tight sm:text-5xl lg:text-6xl">
           Eu construí minha própria forma de construir software.
-        </h2>
-        <p className="mt-4 max-w-xl text-muted">{izanagi.pitch}</p>
+        </Reveal>
+        <Reveal delay={0.1}>
+          <p className="mt-4 max-w-xl text-muted">{izanagi.pitch}</p>
+        </Reveal>
+      </div>
 
-        <div className="mt-16 grid gap-10 lg:grid-cols-2">
+      <div
+        ref={pinRef}
+        className="mx-auto flex min-h-svh max-w-6xl flex-col justify-center px-6 py-16"
+      >
+        <div className="grid gap-10 lg:grid-cols-2">
           <ol className="space-y-1 font-mono text-sm">
             {izanagi.pipeline.map((step, i) => (
               <li
@@ -67,8 +79,9 @@ export function IzanagiCase() {
             ))}
           </ol>
 
-          <div className="flex items-center justify-center">
-            <div className="grid w-full max-w-sm grid-cols-2 gap-4">
+          <div className="relative flex items-center justify-center">
+            <NodeField className="absolute inset-0 h-full w-full opacity-40" />
+            <div className="relative grid w-full max-w-sm grid-cols-2 gap-4">
               {izanagi.stats.map((stat) => (
                 <div key={stat.label} className="border border-border p-5">
                   <p className="tabular font-mono text-2xl font-semibold text-foreground">
@@ -80,8 +93,10 @@ export function IzanagiCase() {
             </div>
           </div>
         </div>
+      </div>
 
-        <div className="mt-16 flex flex-wrap gap-4 font-mono text-sm">
+      <div className="mx-auto max-w-6xl px-6 pb-24">
+        <Reveal className="flex flex-wrap gap-4 font-mono text-sm">
           <Link
             href="/projects/izanagi"
             className="border border-foreground px-5 py-3 text-foreground transition-colors hover:bg-foreground hover:text-background"
@@ -104,7 +119,7 @@ export function IzanagiCase() {
           >
             ver código no github
           </a>
-        </div>
+        </Reveal>
       </div>
     </section>
   );
