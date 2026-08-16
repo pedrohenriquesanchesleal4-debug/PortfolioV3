@@ -1,0 +1,495 @@
+# Changelog
+
+> All notable changes to the IZANAGI AI framework.
+
+---
+
+## [3.1.0] — 2026-08-15
+
+### Fixed (CRITICAL)
+- **`izanagi init` never actually generated a Claude Code adapter unless `--cli claude` was passed explicitly or a `.claude/` folder already existed.** `installToProject()`'s CLI auto-detection only checked for existing adapter folders in the target project (`.cursor`, `.claude`, `.github`, `.codex`, `.kimi`) before falling back to `opencode` as the default — so a brand-new project, or `izanagi init` invoked non-interactively (as Claude Code itself does when running shell commands, since stdin isn't a TTY), silently got the `opencode` adapter instead. This is very likely why users reported "skills and agents aren't showing up automatically in Claude." Fixed by detecting the CLI's own env vars first (`CLAUDECODE`/`CLAUDE_CODE_ENTRYPOINT` for Claude Code, with best-effort checks for Cursor/Codex/Copilot too) before falling back to folder-based detection. Verified end-to-end: `CLAUDECODE=1 izanagi init <dir>` (non-interactive, no `--cli` flag) now generates `.claude/` correctly.
+- **`exportToClaude()` only ever exported a hardcoded subset of 10 "curated" skills to `.claude/skills/`** (`CLAUDE_SKILLS`), even though the library has 103. This is very likely the second half of the "skills aren't showing up" report — asking Claude to list its skills only ever surfaced ~10. Claude Code's own progressive-disclosure design (name+description always loaded, full body only read when a skill activates) makes exporting the whole library cheap, so `exportToClaude()` now calls the new `listAllSkillNames()` and exports all 103. `CLAUDE.md`'s own "Skills" section rewritten to stop duplicating the skill list inline (redundant with what Claude Code already loads natively from `.claude/skills/*/SKILL.md`).
+- **All 22 agent JSON definitions had a `model` field pinned to a specific dated Claude snapshot ID** (`claude-sonnet-4-20250514`, `claude-sonnet-4-6`, `claude-opus-4-1-20250805`) that no longer resolves in current Claude Code installs — invoking any of these as a native subagent failed outright with "model not found," which would read exactly like "the agent/skill isn't being used." Replaced with the generic tier aliases (`sonnet` / `opus`) that Claude Code resolves to the current model in that tier server-side, so this can't go stale the same way again.
+- **`.manifest` generation double-counted skills.** `generate-manifest.ts` deduplicated resolved skill-resolver aliases by the *raw target string* (e.g. `skills/foo` and `skills/foo/SKILL` are two different alias targets that both resolve to the same `skills/foo/SKILL.md` file) instead of the *resolved path* — so 44 skills were counted twice, inflating the long-claimed "212 skills" figure. Real count is 103 in `skills/` (168 across all 11 catalogued categories including `architecture/`, `coding/`, `database/`, etc.). Fixed the dedup key; corrected the "212 skills" claim to 103 everywhere in README.md/AGENTS.md/ROADMAP.md (and the `Skill Library` pack description, which also claimed a stale "111+").
+
+### Added
+- **New agent: `/ai-engineer`** (`agents/ai-engineer-agent.json`) — Software Engineer specialized in features that call, orchestrate, or evaluate an LLM: RAG pipelines, embeddings/vector DBs, autonomous agents with tool-calling/MCP, versioned prompt engineering, and LLM output evaluation/guardrails. Deliberately scoped apart from `senior-engineer` (generic full-stack/CRUD/UI) to avoid overlap — its own identity explicitly calls out the boundary and hands off to `senior-engineer` for non-AI plumbing. Wired into `CLAUDE_AGENT_TOOLS`/`CLAUDE_AGENT_TRIGGERS` (`src/exporters.ts`) and the agent count/table updated in AGENTS.md/README.md/SYSTEM.md/ROADMAP.md (21 → 22).
+
+All 217 tests pass; `izanagi doctor` PASSED (0 errors, 0 warnings); `izanagi init`/`izanagi export --cli all` re-verified end-to-end in this repo's own `.claude/`, `.codex/`, `.cursor/`, `.github/`, `.kimi/`, `.opencode/` (dogfooded — all previously stale from before this release, regenerated clean).
+
+---
+
+## [3.0.0] — 2026-08-15
+
+### Fixed (CRITICAL)
+- **Every runtime CLI command (`run`, `doctor`, `memory`, `trace`, `eval`, `benchmark`, `agent`, `skill`, `workflow`, `resume`, `approve`, `reject`, `explain`, `chat`, `create`, `compile`) operated on the installed package's own directory, not the user's project.** `src/cli/index.ts` computed `baseDir` from `path.resolve(__dirname, '../../')` (the izanagi-ai install location) and passed it to every command, never consulting `process.cwd()`. Found by smoke-testing `izanagi init` + `izanagi doctor` end-to-end in a fresh scratch project: doctor reported the framework repo's own trace/memory counts instead of the empty scratch project's. In a real npm install (global or `npx`), this meant every runtime command after `init` would read/write inside `node_modules/izanagi-ai` instead of the user's actual project — the CLI only ever appeared to work when run directly from inside the framework's own repo checkout, where the two paths coincide by accident.
+- Fix: wired in `resolveFrameworkRoot(cwd)` (already existed in `src/installer.ts`, unused) — prioritizes the project's own `.agents/` (created by `izanagi init`) and falls back to the package directory otherwise. `packageDir` (via `getPackageDir()`) is now used only for the CLI's own `package.json` version lookup.
+- Bumped as a major version: this changes the resolved root directory for every runtime command, a fundamental (if previously-broken) behavior change.
+
+---
+
+## [2.13.0] — 2026-08-15
+
+### Added
+- `exportToOpencode()` (`src/exporters.ts`) + `izanagi export --cli opencode`: `.opencode/agent/*.md` (the 21 specialist agents + the "Izanagi Multi-Agent Orchestrator" invoked via `/agents`) are now generated from `agents/*.json`, the same way as every other CLI adapter. Previously `src/installer.ts` only did a one-time static copy from a frozen snapshot shipped in the npm package — any fix to an agent's identity/handoffs/tools never reached opencode/Kimi CLI users. Verified against opencode's actual docs first: the `mode` frontmatter field (primary/subagent/all) defaults to `all` when omitted, which all files already had, so automatic description-based dispatch was never actually broken — the real bug was pure staleness, not a missing config field.
+
+### Fixed
+- **`AgentFactory.generate()`** (`izanagi agent create`) wrote the genome file to `agents/generated/` unconditionally, even when `validateGenome()` failed — contradicting agent-architect's own "Sem aprovação, sem registro" rule and inconsistent with `SkillFactory`, which correctly withholds the file on failure. Now gated the same way.
+- **`loadIzanagiAgents()`** only scanned `agents/*.json`, so an agent successfully registered via `izanagi agent create` in `agents/generated/` was runnable via `izanagi run` but invisible to `exportToClaude()`/`exportToCodex()`/etc. — never reachable as a native subagent without a manual file move. Now scans `agents/generated/` too (matching `SkillResolver.loadAgent()`'s existing behavior).
+- Removed 9 junk files that had accumulated in `agents/generated/` from past ad-hoc CLI testing (single-word test prompts like "500", "banco" — not real agents); would have been exported as garbage subagents the moment the fix above went live.
+- Tool-grant mismatches in `CLAUDE_AGENT_TOOLS` (`src/exporters.ts`): `adversarial-critic` was missing `Bash` despite its identity mandating an active "try to actually break it" execution phase; `bug-hunter` was missing `Write` despite its own always-rule requiring it to create new regression-test files; `product-reasoner` was missing `Write` despite claiming to persist a requirements artifact.
+- `agents/pm-agent.json`, `devops-agent.json`, `database-agent.json`: `optionalSkills` listed `"architect-agent"` (an agent filename, not a skill/alias) — renamed to the real alias `"architect"`.
+- Softened `agent-architect`'s identity/never-list claim of an automated `minScore` evaluation gate before registration — the actual code only checks structural genome completeness; `minScore` is genuinely unmeasurable before an agent has ever run, and is really consumed later by the separate, manual `izanagi eval` command. Text now describes what's real vs. what `minScore` is actually for.
+- `SYSTEM.md`: Policy Engine and Evidence System sections claimed guarantees ("Wired em `ToolRegistry.execute()`") that don't hold — `Orchestrator.executeNode()` calls the LLM producer directly and never touches `ToolRegistry`/`PolicyEngine`/the Evidence module in the real `izanagi run` path. Both are real, tested, working subsystems in isolation, just not wired into the reachable execution path yet; marked with explicit caveats instead of overclaiming an enforced security boundary.
+- `izanagi --help`: pointed the documented `create agent`/`create skill` example at the real, validated `agent create`/`skill create` Factory pipelines instead of the bare unvalidated scaffold command.
+- `skills/feature-flags`: Split.io → Harness FME (acquired/rebranded), a stale vendor name the 2.11.0 fact-check pass missed.
+- `skills/sequence-diagram-builder`: fixed a real Mermaid.js semantics error (dashed arrows mean "reply", not "async" — the file's own worked example contradicted its own checklist item).
+- 31 of 103 skills still carried legacy frontmatter (`version`/`compatibility`/`triggers`/`token_budget`) and an English "> Version... Priority..." banner left over from an older skill-authoring generation. Stripped to `name`+`description` only, matching the other 72 already-normalized skills (all fields have safe defaults in `resolver.ts`).
+
+All 217 tests + AgentFactory/SkillFactory-specific tests pass; `izanagi doctor --deep` still PASSED (0 errors, 0 warnings) after every change in this release.
+
+---
+
+## [2.12.0] — 2026-08-14
+
+### Fixed
+- **`.claude/agents/<slug>.md` (the file the Agent tool actually auto-delegates to) now renders each agent's `identity` field**, not just the one-line `role`. Every densely-researched agent identity (OWASP Top 10:2025, WCAG 2.2 SC numbers, TypeScript strict flags, Testing Trophy, etc.) was previously discarded at the primary invocation path — only the manually-typed `/<slug>` slash command had it.
+- Fixed a systemic `-agent` slug-suffix bug: 26 `handoffs[].to` entries and 5 chain steps across 15 agent JSON files pointed at non-existent subagent names (e.g. `senior-engineer-agent` instead of the real `senior-engineer`) — any orchestration reading declared handoffs would fail to resolve roughly two-thirds of them.
+- `techlead-agent.json` had `handoffs: []` despite being a declared inbound target from 3 other agents, with no path back after a failed review; added handoffs to `senior-engineer`/`qa`.
+- Disambiguated overlapping agent triggers: the four new-project entry points (`discovery`/`product-reasoner`/`architect`/`pm`) and the five post-delivery review agents (`qa`/`security`/`techlead`/`adversarial-critic`/`evaluator`) previously matched the same generic requests with no signal for which to pick.
+- `senior-engineer`'s TDD rule was gated on "before declaring done" (allowed write-then-test); reworded to a red-before-code gate matching `bug-hunter`'s stronger phrasing. Added `architecture-patterns` to its core skills (was optional-only, so `implement`/`bug`/`refactor` chains never touched it).
+
+### Changed (token economy)
+- Removed the "Sempre/Nunca (consolidado de todos os agentes)" block from `CLAUDE.md` — duplicated all 21 agents' rules (including single-agent-only ones) into an always-loaded section.
+- Removed `ui-ux-pro-max`/`motion-design`/`animation-web`/`webgl-3d` from `CLAUDE_SKILLS` — niche visual/3D skills paying a fixed cost every session regardless of task, already reachable on-demand via the owning agents.
+- `CLAUDE.md`: 7921 -> 5899 bytes this release (11891 at the start of the 2.11.x token-economy pass).
+- Regenerated stale `.codex/instructions.md`/`.github/copilot-instructions.md` (were listing 12 of 21 agents, stale path from a different machine).
+
+### Changed (output quality / anti-AI-slop)
+- `RULES.md` rule 12 contradicted rules 14-16: it mandated `bg-zinc-950`+glassmorphism+bento as THE anti-generic answer, while 14-16 ban any default aesthetic and require a bespoke per-niche direction. Reworded rule 12 (and its 4 echoes across the CLI export templates) to state the principle without prescribing one look as default.
+- `skills/frontend/SKILL.md`'s "every public page must follow" snippet was itself the exact AI-slop cliché its sibling skill `anti-ai-slop` flags as a tell; marked as a reference example for one specific direction, not a copy-paste template. Its form/button/feedback/typography examples switched from default Tailwind gray/blue to the file's own declared brand tokens, plus a warning against Inter-only typography.
+- Added "See also" cross-references between `animation-web`/`motion-design`/`webgl-3d` SKILL.md files pointing at `core/skill-composer.md`'s chains.
+
+---
+
+## [2.11.1] — 2026-08-14
+
+### Added
+- `caveman` (ultra-compressed communication, ~65% output token cut) added to `CLAUDE_SKILLS` — always-loaded alongside `economia-tokens`, the two token-economy skills (input side + output side).
+
+### Changed
+- **`CLAUDE.md` no longer mandates reading `AGENTS.md` in full before every task** (was an unconditional ~12.6KB read on top of `CLAUDE.md` itself, every session). `AGENTS.md`/`SYSTEM.md`/`RULES.md` are now referenced on-demand for the specific topics `CLAUDE.md` doesn't already cover (release flow, full folder structure, internal engines).
+- Agent table's role column and always-loaded skill list descriptions in `CLAUDE.md` truncated harder (full untruncated role -> 70 chars, 120 -> 60 chars) since the full detail is already reachable on-demand via `.claude/agents/<slug>.md` and each skill's own file — no functionality lost, just deferred to when it's actually needed.
+- `CLAUDE.md`: 11891 -> 7921 bytes (-33%).
+- Fixed stale agent/skill counts in `izanagi export --help` (said 12 agents/13 skills; actual is 21/14).
+
+### Removed
+- Stray `caveman/README.md` from the skill export — no other skill in the library ships one; not part of the `SKILL.md` convention.
+
+---
+
+## [2.11.0] — 2026-08-14
+
+### Added
+- **Subagents nativos do Claude Code** (`.claude/agents/*.md`): os 21 agentes agora exportam no formato nativo (`name`/`description`/`tools`/`model`) além dos comandos slash — aparecem no Agent tool e o Claude Code delega sozinho pela `description` (padrão "Use PROACTIVELY quando..."), sem precisar chamar por nome. `tools` é escopado por papel (nunca herda acesso total).
+- Cada `.claude/agents/<slug>.md` lista suas skills por caminho (`skills/<nome>/SKILL.md`), lidas sob demanda só quando o agente é ativado — segunda camada de progressive disclosure além da já existente (skill body só carrega quando a skill é ativada).
+
+### Changed
+- **Export de skills pro Claude Code deixa de resumir o corpo.** O resumidor (`parseSkillMarkdown`) quebrava listas/parágrafos em texto corrido ilegível; o corpo agora é cópia fiel do SKILL.md original — carregamento sob demanda já é gratuito, resumir só destruía a qualidade.
+- **Descrições de todas as 103 skills reescritas**: uma frase, gatilho de uso explícito ("Use quando..."), sem fluff de marketing ("Inspirado em X, Nk stars") — cada skill tem custo fixo (~100 tokens) em toda sessão só por existir; a descrição precisa carregar sinal, não enfeite.
+- **21 agentes tiveram a `identity` aprofundada** com pesquisa grounded em fontes reais e atuais (2026): OWASP Top 10:2025, OAuth 2.1/PKCE, Expand-Contract migrations, INVEST/BDD, ISO/IEC 25010, Cognitive Load Theory, Opportunity Solution Tree, entre outras — nomeando ferramentas/padrões/versões específicas em vez de "melhores práticas" genérico.
+- **20 skills de maior tráfego aprofundadas** com referências reais e correções factuais (ex.: GSAP é gratuito para uso comercial desde a aquisição pela Webflow em abr/2025; Google descontinuou FAQ rich results em mai/2026; OWASP Top 10:2025 consolidou SSRF em Broken Access Control).
+- Regra "Study-First" (`RULES.md`/`AGENTS.md`) deixa de mandar carregar as 4 arquivos de `.agents/memoria/` inteiros em toda tarefa — só `contexto.md` sempre, o resto por domínio da tarefa.
+- `agents/*.json`: removidos os campos `constraints`/`requiredSkills`, redundantes com `never`/`skills`.
+
+### Fixed
+- `izanagi doctor`/`izanagi chat /doctor` detectavam "modo projeto instalado" (`.agents/` como raiz) pela simples existência da pasta `.agents/`, mesmo quando ela só continha `.agents/memoria/` local — passava a procurar `SYSTEM.md`/`RULES.md`/`skill-resolver.json` no lugar errado e falhava com "missing". Agora exige `.agents/agents/` (instalação completa) antes de trocar a raiz.
+- `core/skill-resolver.json` tinha uma edição local não commitada (nunca enviada) que derrubava os aliases de 248 para 116, quebrando `routing.test.ts` — restaurado para a versão consolidada do commit `ae86d8a`.
+
+## [2.10.4] — 2026-08-12
+
+### Added
+- **Policy Engine** (`src/runtime/security/policy.ts`): permissão contextual (ambiente dev/ci/produção, trust tier builtin/generated/community), distinta do Security Scanner (que só detecta conteúdo perigoso). Wired em `ToolRegistry.execute()`.
+- **Trust tiers no Skill Scanner**: `scanDirectory` infere builtin/generated/community pela origem e `decideByTrustTier()` aplica bloqueio escalonado (mesmo nível de risco pode ser permitido para builtin e bloqueado para community) — inspirado no modelo de tiers do Hermes Skills Hub.
+- **Checkpoint/Resume real** (`src/runtime/recovery/checkpoint.ts`): o Orchestrator salva o progresso a cada rodada de batches; `resumeRunId` retoma sem replanejar nem reexecutar nós já concluídos, restaurando budget/artefatos/modelo. `izanagi resume <run-id>`.
+- **Decision Journal** (`src/runtime/memory/decisions.ts`): decisão + alternativas realmente consideradas (com score) + razão + confiança, para model-routing e agent-routing. `izanagi explain <run-id>`.
+- **Artifact Registry** (`src/runtime/artifacts/registry.ts`): artefatos rastreáveis (produtor, hash, dependências, versão em retry/replan) — `consumers()`/`history()` respondem rastreabilidade sem reconstruir a partir do trace.
+- **Human-in-the-loop real**: novo `GraphNode.kind: 'approval'` pausa a execução (não é falha, não aciona self-healing) até decisão via `izanagi approve <run-id>` / `izanagi reject <run-id> --reason="..."`, retomando pelo mesmo mecanismo de checkpoint.
+- CLI: `izanagi resume`, `izanagi approve`, `izanagi reject`, `izanagi explain`.
+
+### Changed
+- **BREAKING (comportamento, não API):** `izanagi run` agora executa via Adaptive Runtime (graph + adaptive routing + evaluation + trace + self-healing + memory) **por padrão** — antes disso era necessário `--runtime`/`-r`, e sem essa flag o comando só imprimia um plano estático e gravava `izanagi-prompt.md`, sem de fato executar nada. Elimina o caminho paralelo entre "run estático" e "run --runtime". `--runtime`/`-r` continuam aceitas como no-op de compatibilidade.
+- Novo modo `izanagi run "..." --prompt-only` (`-p`) preserva o comportamento antigo de só compilar `izanagi-prompt.md` para colar em outra ferramenta de IA, sem executar nada.
+- `ModelRouter.route()` respeita `IZANAGI_MODEL` (override manual) e `ModelRouter.loadProjectProviders()` lê `.izanagi/izanagi.config.json → models` — extensibilidade de catálogo que já era documentada mas nunca implementada.
+- `MemoryStore` passa a rastrear performance por modelo (`recordModelRun`/`modelStats`/`historicalPerformance()`), preenchendo `RoutingContext.historicalPerformance`, que antes existia no tipo mas nunca era populado.
+
+### Fixed
+- `GraphNode.condition` e `BenchmarkValidator.check` eram avaliados via `new Function(...)` — execução de código arbitrário sobre dados que podem vir de `.agents/benchmarks/*.json` de terceiros. Substituído por um avaliador de expressão seguro (parser/AST próprio, sem `eval`).
+- `TraceStore.list()` tinha um comparador de sort inconsistente (nunca retornava 0), causando ordenação não-determinística de runs com o mesmo timestamp — corrigido com desempate por sequência monotônica.
+- Removida a duplicação de roteamento de modelo entre `Orchestrator` e `cli/commands/run.ts` — o producer da CLI agora consome `ctx.model`/`ctx.provider` do próprio Orchestrator em vez de rotear de novo e aplicar fallback manual.
+- `izanagi run`/`resolve` não era `await`ado no dispatcher da CLI (fire-and-forget em uma função async) — corrigido.
+- Removida autodependência de `izanagi-ai` no próprio `package.json`.
+
+### Removed
+- 5 agentes placeholder de teste comitados por engano em `agents/generated/`.
+
+---
+
+## [2.10.0] — 2026-08-11
+
+### Added
+- **Agent Genome (PHASE 7)**: os 18 agentes core agora declaram os 13 campos formais do genome (purpose, capabilities, requiredSkills, optionalSkills, inputs, outputs, constraints, permissions, handoffs, memory, evaluation, tokenBudget, compatibility) — base para scoring e roteamento adaptativo.
+- **Agent Factory via CLI**: `izanagi agent create "<requisito>" [--name=slug] [--skills=a,b]` gera agentes com genome completo em `agents/generated/`, detecta lacuna vs. os 18 core (recusa lacuna já coberta) e é descoberto automaticamente por `loadAgent`/`agent list`.
+- **Skill Factory via CLI**: `izanagi skill create <nome> --gap="..." [--force]` cria skills em `skills/generated/<nome>/SKILL.md` com frontmatter de manifesto, security scan pré-escrita (persiste só com severidade LOW) e recusa de lacuna já coberta; bug de sobrescrita entre skills corrigido (subdir por skill + mkdir do parent).
+- **Tool Registry (MCP-ready)**: `src/runtime/tools/registry.ts` — tools builtin `fs.read`/`fs.write`/`fs.ls` com fluxo discover → permission → validate → execute, sandbox de zona (anti path-traversal) e permissões least-privilege.
+- **Evaluation Engine — veredito UNKNOWN**: sem métricas mensuradas o runtime agora emite **UNKNOWN** com recomendação explícita de evidência (antes: nunca retornava o veredito).
+- **Skill Scanner — DEFENSIVE_CONTEXT**: exemplos educativos/defensivos (não/evite/auditar...) deixaram de ser falsos positivos; `izanagi doctor --deep` passou a varrer as 212 skills sem falso positivo.
+- **Testes**: 14 novos (factories: 6, tools: 7, scanner defensivo) — total 136 testes de runtime passando.
+
+### Fixed
+- **DNG-001**: regex `\/\b` nunca casava comandos destrutivos → padrão corrigido.
+- **PER-001**: `Array.includes('*')` não detectava wildcards em permissões → `some(p => p.includes('*'))`.
+- **SkillFactory**: todas as skills eram gravadas no mesmo arquivo e `writeFileSync` falhava sem subdir → subdir por skill + `mkdirSync` do parent.
+- **Resolver/CLI**: `loadAgent` e `agent list` não enxergavam `agents/generated/` → agora varrem o diretório gerado.
+
+### Documentation
+- SYSTEM.md: novas seções (Execution Pipeline, Agent Factory & Skill Factory, Benchmarks & Regression, Model Router, Tool Registry, Doctor --deep) + tabela de módulos atualizada.
+- README.md: tabela de comandos da CLI reescrita (agent create, skill create --gap, workflow, eval, benchmark, trace, memory, doctor --deep).
+
+---
+## [2.9.6] — 2026-08-11
+
+### Fixed
+- **Healing Engine**: skill_replacement agora aplica de fato a substituicao de skill no no (reescreve node.skills com a skill de fallback) em vez de apenas registrar a intencao; validacao usa validateArtifact em PT-BR com healing por artefato invalido.
+- **Orchestrator**: avaliacao final consome o artefato test-results para reportar regressoes (testes falhando -> FAIL/BLOCKED com recomendacao); healing de validacao respeita retryNow com tentativas limitadas.
+- **Skill Scanner**: regras reais funcionando — DNG-001 (comando destrutivo), PER-001 (permissoes wildcard), SCR-001 (scripts no frontmatter), NET-001/002, SEC-001, INJ-001/003, DNG-002/003/004.
+- **LLM Executor**: adapters reais OpenAI/Anthropic/OpenRouter com validacao de env key, timeout e propagacao de erro HTTP (antes: stub inerte).
+- **Memory/Trace**: agent stats persistidos e traces JSONL com load/list/retry de escrita.
+- **Documentacao**: SYSTEM.md reescrito com a arquitetura real do runtime, AGENTS.md atualizado para 18 agentes / 212 skills / 15 composicoes, README.md reescrito.
+
+### Added
+- **122 testes de runtime** (node --test dist/runtime/tests/*.test.js): orchestrator (ciclo completo, retry, abort, skill_replacement, regressoes), evaluation, artifact contracts, resolver, scanner, memory, tracer, llm.
+- **Frontmatter de metadados** (name, description, version, compatibility, triggers, token_budget) em 27 skills que nao declaravam.
+
+### Enhanced
+- Composicoes do resolver mapeadas por categoria de runtime (implementation, testing, debugging, database_design).
+- .agents/memoria/ sincronizada com os aprendizados reais da sessao.
+
+---
+## [2.8.0] — 2026-08-10
+
+### Added
+- **14th Specialized Agent (`/qa`)**: QA & Test Automation Engineer (`agents/qa-agent.json` + `.opencode/agent/qa.md`) for automated unit testing, integration tests, E2E (Playwright), accessibility (WCAG), and quality gates.
+- **Multi-Agent Swarm Default & Orchestrator Hardening**: Enforced parallel concurrent multi-agent delegation as default in Agents Orchestrator (`/agents`), forbidding monolithic single-agent execution on complex SaaS/application requests.
+- **Advanced GitHub & AI Agent Curadoria**: Expanded `references/repos-ai-agents.md` with top open-source AI agent standards, prompt banks (grill-me, humanizer, websiteprompts), and modern UI component systems (21st.dev, Cult UI, Skiper UI, React Bits).
+- **Persistent Memory Protection**: Automated persistent session checkpoints in `.agents/memoria/` to guarantee zero loss on hardware or application crashes.
+- **New skill `design-directions`** (Style Selector): presents 3-5 BESPOKE design directions per industry (palette, typography, layout signature, motion signature) for the user to choose BEFORE any code — never a single template.
+- **New skill `anti-ai-slop`**: full catalog of AI-generated design tells (Inter default, purple gradients, hero + 3 cards, rounded-2xl uniformity, "Build the future" copy) with detect/fix workflow and the identity test.
+- **New skill references** for `design-directions` and `anti-ai-slop` (2026 curated sources: avoid-ai-design, Superdesign, 925studios, BSWEN/Anthropic grading).
+
+### Enhanced
+- **`economia-tokens` rewritten with real context engineering**: prompt caching (static first, dynamic last), lost-in-the-middle awareness (~32K), sliding window, model routing, output constraints, and a conscious exception (economy never sacrifices deliverable depth).
+- **Agents Orchestrator rewritten as Supervisor + Swarm**: task decomposition, parallel dispatch with isolated context per agent, coordination via on-disk artifacts, aggregation, and mandatory Design Experience Flow (Style Selector → Anti AI-Slop → experience over speed).
+- **Skill chains updated** (`web_cinematic`, `webgl_experience`, `fullstack_crud` + animation/senior-engineer/discovery agents) to include `design-directions` first and `anti-ai-slop` before QA.
+- **RULES.md rules 13-16**: detailed anti-AI-slop catalog, dynamic industry-tailored design system, mandatory Style Selector, and AI-tells audit.
+- **SYSTEM.md principles 13-15**: Style Selector, Anti AI-Slop, Token Economy.
+- **Blueprint Engine & Materialization Contracts** synchronized across all 14 agents to enforce zero stubs, zero checklists, and full vertical-slice SaaS delivery (Landing Page + Auth + Dashboard + Backend + README + QA).
+- **agents/INDEX.md** updated to 14 agents.
+
+---
+
+## [2.3.3] — 2026-08-03
+
+### Fixed
+- **Skill Resolver**: alias `learning` apontava para `skills/continuous-learning-engine` (inexistente — skill consolidada em `continuous-improvement`). Agora aponta para `skills/continuous-improvement/SKILL`.
+- **`verify-build`**: `npm run verify` quebrava com `TypeError: selectedPackIds is not iterable` porque `installToProject` era chamado sem o segundo argumento. Agora passa todos os pack IDs no teste de instalação em sandbox.
+
+### Removed
+- **`skills/privacy-engineer`**: duplicata morta de `skills/security-privacy` (mesmo escopo LGPD/GDPR, marcada `disabled` no `.manifest`, sem uso em nenhuma chain). Removida skill + alias `privacy-engineer` do resolver.
+- **`.manifest`**: catálogo estático obsoleto (versão 2.2.1, 55 paths quebrados, sem leitura em nenhum código). Removido do pacote e do repositório.
+
+## [2.3.2] — 2026-08-02
+
+### Added
+- Portado `skills/tdd/references/writing-good-tests.md` (técnicas de escrita de testes de alta qualidade).
+- Portado `skills/webapp-testing/examples/*.py` (4 exemplos Playwright: sandbox server, discovery de elementos, console logging, automação HTML estático) com paths adaptados para `outputs/`.
+
+## [2.3.1] — 2026-08-02
+
+### Added
+- Portado `skills/ui-ux-pro-max/references/quick-reference.md` + `pro-rules.md` (regras UX da Apple/HIG de alto impacto em texto).
+
+### Fixed
+- URL `http://highscalability.com` → `https://highscalability.com` (mixed content).
+
+## [2.3.0] — 2026-08-02
+
+### Added
+- **Discovery Agent** (`/discovery`): pré-produção completa antes de codar — entrevista, pesquisa web, preview e prompt de implementação.
+
+## [2.2.1] — 2026-07-31
+
+### Fixed
+- /animation opencode agent: color: green era inválido no schema (só aceita hex ou tokens do tema) — agora color: "#22c55e" 
+
+## [2.2.0] — 2026-07-31
+
+### Changed
+- **Package renamed back: `Izanagiai` → `izanagi-ai`** — o framework volta ao nome original Izanagi AI (repo GitHub `izanagi-ai`, site `SiteIzanagi`)
+- **Bins renomeados**: `Izanagi`/`Izanagiai` → `izanagi`/`izanagi-ai` (comandos agora são `izanagi init`, `izanagi run`, etc.)
+- CLI internamente renomeada: `Izanagi AI CLI`, config do projeto em `.izanagi/izanagi.config.json` (era `.Izanagi/Izanagi.config.json`)
+- Documentação (AGENTS.md, README, CONTRIBUTING) atualizada para o novo nome/comandos
+
+### Fixed
+- `--help` imprimia "Unknown option" junto com a ajuda (caso `--help` compartilhava bloco com `default:`)
+
+## [2.1.1] — 2026-07-31
+
+### Added
+- **Animation Engineer agent** (`agents/animation-agent.json`): sites cinematográficos — scrollytelling, scroll-driven animations, 3D WebGL e motion design
+- **3 novas skills** (com `references.md` pesquisado em 2026):
+  - `animation-web` — scroll image sequences estilo Apple, GSAP ScrollTrigger, Lenis, pinned sections, preloaders (referências: uiprompts.app, Skiper UI, KokonutUI, Apple product pages)
+  - `webgl-3d` — Three.js / React Three Fiber, shaders, partículas, GLTF/Draco, perf budgets (referências: Bruno Simon, The Monolith, DeepSee, KINESIS)
+  - `motion-design` — decisão de biblioteca GSAP vs Anime.js v4 vs Motion vs Lottie vs CSS, timing/easing/stagger
+- **Agente opencode `/animation`** (`.opencode/agent/animation.md`): ativado digitando `/animation` no opencode; copiado automaticamente para projetos pelo `izanagi init`
+- Classificação de tasks de animação/3D no `izanagi run` (ex: `izanagi run "site animado com 3d"` → Animation Engineer)
+
+### Changed
+- AGENTS.md atualizado: 11 agentes, skills ativas incluem animation-web/webgl-3d/motion-design
+
+## [2.1.0] — 2026-07-31
+
+### Added
+- **Pack system** on `izanagi init`: interactive multi-select of skill packs (arrow keys, space, `a`/`n`) or `--packs a,b,c` flag. `core` is always included.
+- `izanagi init <dir>` now creates the project directory if it doesn't exist, plus `.izanagi/izanagi.config.json` and `opencode.json` (auto-loads the framework in opencode)
+- `izanagi run [agent] --task "<task>"`: run a specific agent (incl. custom ones created via `izanagi create`) with full skill chain resolution against `core/skill-resolver.json`
+- Context resolution: CLI commands now prefer the project's `.agents/` (created by init) with fallback to the installed package
+- Interactive pack selector with graceful fallback for non-TTY environments
+
+### Changed
+- **Package renamed `izanagi-ai` → `Izanagiai`** (bins `Izanagi`/`Izanagiai` unchanged) — reverted in 2.2.0
+- `AGENTS.md` and `README.md` rewritten with the new CLI commands and pack system
+- Commands `compile`, `list`, `doctor` now resolve agents/skills from project `.agents/`, cwd or installed package
+
+### Removed
+- **Postinstall auto-copy removed** — this was the cause of duplicated files (`.agents/` + package contents). `.agents/` is now created only by `izanagi init`
+
+### Fixed
+- `izanagi run "task"` (without `--task`) now works again alongside `run [agent] --task "..."`
+
+## [2.0.8] — 2026-07-23
+
+### Added
+- `izanagi create <agent|skill> <name>` command to scaffold new agents and skills
+- `coding/` directory (13 language/framework skills) to npm package and `izanagi init`
+
+### Fixed
+- `bin/izanagi.js` import path: changed `../src/cli/index.js` → `../dist/cli/index.js` to fix `ERR_MODULE_NOT_FOUND` on published package
+
+## [2.0.7] — 2026-07-23
+
+### Changed
+- Bump version to 2.0.7
+
+### Fixed
+- `bin/izanagi.js` import path fix (previously attempted, incomplete)
+
+## [2.0.6] — 2026-07-23
+
+- Bump version to 2.0.6
+
+### Fixed
+- `bin/izanagi.js` import path: changed `../src/cli/index.js` → `../dist/cli/index.js` to fix `ERR_MODULE_NOT_FOUND` on published package
+
+## [2.0.0] — 2026-07-22
+
+### Changed
+- Version bump to v2.0.0 (all Phases 1-6 implemented)
+- Cleansed project-specific references for public release
+- Fixed all broken paths in decision-engine skill chain matrix
+- Registered 31 orphan skills in INDEX.md and skill-resolver.json
+- Corrected count mismatches across INDEX.md, CHANGELOG.md, ROADMAP.md
+- Updated ROADMAP.md to reflect actual implementation state
+
+## [1.0.0] — 2026-07-17
+
+### Added
+
+#### Core
+- `SYSTEM.md` — Foundation: identity, principles, architecture, token budget, quality gates, memory, evolution.
+- `RULES.md` — 9 golden rules, skill declaration, communication, memory, quality, security, error recovery.
+- `README.md` — Entry point, quick start, principles table.
+- `decision-engine.md` — 15 category classification, skill chain matrix, keyword routing, 70% confidence threshold.
+- `context-engine.md` — 4-section context window, load prioritization, compression algorithm, relevance scoring.
+- `token-manager.md` — 4-tier budget, priority-based allocation, real-time monitor, compression triggers.
+- `compression-engine.md` — 4 compression levels (lossless → emergency), 5 strategies, decision preservation.
+- `reflection-engine.md` — Post-task self-review, 5-dimension scoring, pattern detection (50-task rolling window).
+- `evolution-engine.md` — 6 pattern → action mappings, 4 change types, auto-apply rules, full traceability.
+- `quality-gates.md` — 5 gates (security, style, clarity, conciseness, completeness), security is fatal.
+- `planning-engine.md` — Atomic step decomposition, topological sort, effort estimation, circular dependency detection.
+
+#### Memory (6)
+- `memory-manager.md` — 3-tier (session/project/long-term), JSON storage, knowledge graph, recall engine.
+- `session-compression.md` — 200-token session summary, decision/error/action preservation.
+- `conversation-summarizer.md` — 68:1 compression, extraction priority, YAML summary format.
+- `context-recovery.md` — Session recovery flow, recovery prompt template.
+- `smart-recall.md` — Relevance scoring (keyword 0.4 + recency 0.3 + relation 0.3).
+- `long-term-project-memory.md` — Persistent project context across sessions.
+
+#### Optimization (3)
+- `token-reducer.md` — 6 reduction techniques, format selection matrix (8 types).
+- `prompt-optimizer.md` — 4 optimization passes (noise, implicit, ambiguity, structure).
+- `cost-optimizer.md` — Token cost tracking, infrastructure optimization strategies.
+
+#### Architecture (10)
+- `clean-architecture.md` — Layers, directory structure, dependency rule.
+- `hexagonal-architecture.md` — Ports & Adapters, testability, infrastructure swap.
+- `cqrs-specialist.md` — Read/write separation, when to use/avoid.
+- `event-driven-architect.md` — Events, brokers (RabbitMQ/Kafka/Redis), idempotency.
+- `ddd-specialist.md` — Building blocks, ubiquitous language, aggregate example.
+- `microservices-expert.md` — When to use/avoid, key patterns, service template.
+- `monolith-expert.md` — Modular monolith, migration path to microservices.
+- `repository-pattern.md` — Interface contract, implementation, rules.
+- `unit-of-work.md` — Transactional consistency, commit/rollback, clear.
+
+#### Coding (13)
+- `backend-engineer.md` — Multi-language (PHP, Node, Python, C#), conventions, checklist.
+- `frontend-engineer.md` — React + TS + Tailwind, state management (5 states), a11y, performance.
+- `api-designer.md` — REST conventions, response envelope, auth decision tree, rate limiting, OpenAPI.
+- `laravel-specialist.md` — Eloquent, Form Requests, Policies, conventions, patterns.
+- `php-specialist.md` — PHP 8.x features, PSR-12, PHPStan level max config.
+- `javascript-specialist.md` — ES2022+, functional patterns, checklist.
+- `typescript-specialist.md` — Strict mode, discriminated unions, branded types, tsconfig.
+- `python-specialist.md` — Python 3.11+, typing, dataclasses, async.
+- `react-specialist.md` — Hooks, RSC, compound components, performance checklist.
+- `vue-specialist.md` — Composition API, Pinia, TypeScript, conventions.
+- `nodejs-specialist.md` — Express/Fastify, error handling, services, checklist.
+- `java-specialist.md` — Java 17+, Spring Boot 3, records, virtual threads.
+- `csharp-specialist.md` — .NET 8, Minimal APIs, primary constructors, records.
+
+#### Security (3)
+- `security-engineer.md` — OWASP Top 10, secrets detection (7 regex), security report.
+- `owasp-auditor.md` — Full OWASP Top 10 audit, CVSS severity, CVE references.
+- `pentest-reviewer.md` — 5 attack categories (IDOR, priv esc, mass assignment, SSRF), report format.
+
+#### Quality (12)
+- `senior-code-reviewer.md` — 6-dimension scoring, 4 severity levels, YAML report.
+- `clean-code-validator.md` — 6 validation categories, function size heuristic, before/after examples.
+- `solid-validator.md` — 5 principles with checklists, score, refactoring recommendations.
+- `dry-kiss-yagni-validator.md` — 3 principles with checks and examples.
+- `complexity-analyzer.md` — Cyclomatic complexity (McCabe), cognitive complexity, thresholds.
+- `bug-prevention.md` — 4 prevention layers, 8 bug patterns with detection and prevention.
+- `design-pattern-advisor.md` — Decision tree, pattern suggestions, anti-patterns.
+- `refactoring-specialist.md` — 12 code smells, 3 techniques, safety checklist, plan template.
+- `technical-debt-analyzer.md` — 6 debt categories, estimation formula, prioritized backlog.
+- `breaking-change-detector.md` — API and database breaking changes, detection flow.
+- `performance-optimizer.md` — Audit workflow, bottleneck types, caching strategy (4 levels).
+- `scalability-expert.md` — 4 scaling dimensions, horizontal scaling checklist, sharding.
+
+#### Testing (4)
+- `unit-test-engineer.md` — Pest/Jest/pytest/xUnit, Arrange-Act-Assert, edge case checklist, naming convention.
+- `integration-test-engineer.md` — Scope, Laravel/Pest example, database testing.
+- `e2e-test-engineer.md` — Cypress/Playwright, critical journeys, example.
+- `mocking-specialist.md` — 5 double types, frameworks (Mockery, Jest, Mockito, Moq), rules.
+
+#### DevOps (8)
+- `devops-engineer.md` — 8-step workflow, Docker, CI/CD, monitoring, backup, security hardening, runbook.
+- `docker-expert.md` — Multi-stage, image optimization, compose for dev, security.
+- `kubernetes-specialist.md` — Deployment template, resources (ConfigMap, Secret, Ingress, HPA).
+- `git-expert.md` — Trunk-based vs Git Flow, commit conventions, useful commands.
+- `git-flow-specialist.md` — Branch structure, workflow, commands.
+- `ci-cd-specialist.md` — Pipeline stages, GitHub Actions example, quality gates.
+- `linux-specialist.md` — Server hardening, performance tuning, commands.
+- `windows-specialist.md` — IIS, PowerShell, Windows-specific config.
+
+#### Database (6)
+- `database-engineer.md` — Naming conventions, data types, index strategy, migration safety levels.
+- `sql-optimizer.md` — EXPLAIN ANALYZE, index rules, sargable predicates, query rewrites.
+- `postgresql-specialist.md` — JSONB, full-text search, partitioning, CTEs.
+- `mysql-specialist.md` — InnoDB, EXPLAIN FORMAT=JSON, performance tuning.
+- `sqlserver-specialist.md` — T-SQL, execution plans, indexed views.
+- `redis-specialist.md` — Data structures (5 types), use cases, eviction policies.
+
+#### Engineering Roles (4)
+- `principal-engineer.md` — Technical vision, org-level standards, decision framework.
+- `staff-engineer.md` — Deep technical excellence, large feature delivery, mentorship.
+- `tech-lead.md` — Team leadership, daily rhythm, engineering-product bridge.
+- `cto-advisor.md` — Strategic advice, stakeholder communication, budget and risk.
+
+#### Debugging (3)
+- `bug-hunter.md` — 8-step protocol, binary isolation, debugging decision tree, bug report format.
+- `debug-specialist.md` — 6-step protocol, error pattern library (4 patterns), quick diagnostics CLI.
+- `root-cause-analyzer.md` — 5 Whys, Fishbone, Premortem, 7 root cause categories, pattern detection.
+
+#### Teaching (6)
+- `professor-mode.md` — 4-level detection (beginner→expert), 4 teaching strategies, interactive exercises.
+- `mentor-mode.md` — 4 guidance principles, Socratic questioning, learning roadmap generator.
+- `code-explainer.md` — 4 explanation levels (overview→expert), YAML format, pattern highlighting.
+- `interactive-teaching.md` — 6 exercise types, interaction flow with correction feedback.
+- `adaptive-teaching.md` — Difficulty/pace/style adaptation rules based on performance.
+- `learning-tracker.md` — Persistent learning record, confidence scoring, progress report.
+
+#### Analysis (5)
+- `requirement-analyzer.md` — Extraction process, functional/non-functional categorization, structured format.
+- `risk-analyzer.md` — Probability × Impact matrix, risk register, mitigation planning.
+- `dependency-analyzer.md` — Security, freshness, compatibility, license audit, report format.
+- `tradeoff-analyzer.md` — 6 criteria with weights, weighted scoring, recommendation.
+- `alternative-solution-generator.md` — 3+ options format with pros/cons/effort per option.
+
+#### Documentation (6)
+- `documentation-writer.md` — 5 documentation types, README template.
+- `technical-writer.md` — Diátaxis framework (tutorials/how-to/reference/explanation), writing principles.
+- `readme-generator.md` — Automated sections, badge generation, stack extraction.
+- `uml-generator.md` — PlantUML + Mermaid class/component/use case diagrams.
+- `sequence-diagram-builder.md` — PlantUML + Mermaid sequence diagrams with actor flow.
+- `er-diagram-builder.md` — PlantUML + Mermaid ER diagrams from schema.
+
+#### Project Management (3)
+- `project-manager.md` — Milestones, sprint tracking, velocity, stakeholder communication.
+- `task-planner.md` — Atomic task breakdown, estimation guidelines (1-8 points), acceptance criteria.
+- `release-planner.md` — Version bump rules, release checklist, changelog entry format.
+
+#### UX/Observability (5)
+- `ux-reviewer.md` — 10 Nielsen heuristics, severity-graded report.
+- `accessibility-reviewer.md` — WCAG 2.2 AA (perceivable/operable/understandable/robust), audit tools.
+- `logging-expert.md` — Structured JSON logging, what to log/not log by level.
+- `observability-expert.md` — 3 pillars (logs/metrics/traces), RED metrics, dashboard structure.
+- `monitoring-specialist.md` — Alert rules (critical/warning), incident response (6 steps).
+
+#### Self-Improvement (6)
+- `self-correction.md` — Error detection, correction protocol (acknowledge/explain/correct/prevent/log).
+- `self-critique.md` — 8 critique questions, proactive revision process.
+- `continuous-improvement.md` — Improvement cycle, effectiveness tracking.
+- `hallucination-detection.md` — 4 confidence levels (90%+ to <50%), detection patterns.
+- `confidence-estimator.md` — Source reliability scoring, communication patterns per confidence level.
+- `continuous-learning-engine.md` — 3 learning sources, knowledge gap detection.
+
+#### Skills (1)
+- `INDEX.md` — Complete registry of all 111 skills with status and file paths.
+
+---
+
+### Stats
+
+| Category | Skills |
+|----------|--------|
+| Core | 8 |
+| Architecture | 10 |
+| Coding | 13 |
+| Security | 3 |
+| Quality | 12 |
+| Testing | 4 |
+| Database | 6 |
+| DevOps | 8 |
+| Engineering Roles | 4 |
+| Debugging | 3 |
+| Teaching | 6 |
+| Memory | 6 |
+| Optimization | 3 |
+| Analysis | 5 |
+| Documentation | 6 |
+| Project Management | 3 |
+| UX/Observability | 5 |
+| Self-Improvement | 6 |
+| **Total** | **111** |
+
