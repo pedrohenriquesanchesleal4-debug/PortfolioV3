@@ -1,10 +1,12 @@
 import { Reveal } from "@/components/animations/Reveal";
 import { howIWork } from "@/data/how-i-work";
+import { GhostNumber } from "@/components/ui/GhostNumber";
 
 export function HowIWork() {
   return (
-    <section className="border-y border-border">
-      <div className="mx-auto max-w-6xl px-6 py-32">
+    <section className="relative overflow-hidden border-y border-border">
+      <GhostNumber n="07" align="right" />
+      <div className="relative mx-auto max-w-6xl px-6 py-32">
         <Reveal as="h2" className="font-mono text-xs font-normal text-accent">
           07 · como eu penso
         </Reveal>

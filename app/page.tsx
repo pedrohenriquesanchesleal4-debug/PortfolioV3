@@ -1,5 +1,6 @@
 import { Nav } from "@/components/ui/Nav";
 import { Footer } from "@/components/ui/Footer";
+import { NodeField } from "@/components/animations/NodeField";
 import { Hero } from "@/components/sections/Hero";
 import { BuildingStatement } from "@/components/sections/BuildingStatement";
 import { ProofNumbers } from "@/components/sections/ProofNumbers";
@@ -18,6 +19,7 @@ export default function Home() {
       <a href="#main" className="skip-link">
         Pular para o conteúdo
       </a>
+      <NodeField className="fixed inset-0 -z-10 h-full w-full opacity-[0.35]" />
       <Nav />
       <main id="main" className="flex-1">
         <Hero />

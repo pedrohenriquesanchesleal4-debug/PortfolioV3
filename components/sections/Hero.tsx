@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { NodeField } from "@/components/animations/NodeField";
 
 const BOOT_LINES = [
   "sistema iniciando",
@@ -39,7 +38,10 @@ export function Hero() {
       id="top"
       className="relative flex min-h-svh flex-col justify-center overflow-hidden px-6"
     >
-      <NodeField className="absolute inset-0 h-full w-full opacity-70" />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute left-1/2 top-1/2 h-[60vw] w-[60vw] max-h-[600px] max-w-[600px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent/[0.06] blur-[120px]"
+      />
 
       <div className="relative mx-auto w-full max-w-6xl">
         {!showName && (
@@ -62,7 +64,7 @@ export function Hero() {
               HENRIQUE
             </h1>
             <p className="mt-8 max-w-xl font-mono text-base text-muted sm:text-lg">
-              software developer. constrói sistemas, não só telas.
+              software developer. <span className="text-accent">constrói sistemas</span>, não só telas.
             </p>
           </div>
         )}

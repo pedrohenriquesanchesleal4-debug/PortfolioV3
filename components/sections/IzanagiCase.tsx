@@ -7,6 +7,7 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { izanagi } from "@/data/izanagi";
 import { Reveal } from "@/components/animations/Reveal";
 import { NodeField } from "@/components/animations/NodeField";
+import { GhostNumber } from "@/components/ui/GhostNumber";
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -40,13 +41,14 @@ export function IzanagiCase() {
   }, []);
 
   return (
-    <section id="izanagi" className="relative bg-background-raised">
-      <div className="mx-auto max-w-6xl px-6 pt-24">
+    <section id="izanagi" className="relative overflow-hidden bg-background-raised">
+      <GhostNumber n="03" align="right" />
+      <div className="relative mx-auto max-w-6xl px-6 pt-24">
         <Reveal>
           <p className="font-mono text-xs text-accent">03 · o grande momento</p>
         </Reveal>
         <Reveal delay={0.05} as="h2" className="mt-4 max-w-3xl text-4xl font-semibold leading-tight tracking-tight sm:text-5xl lg:text-6xl">
-          Eu construí minha própria forma de construir software.
+          Eu construí minha <span className="text-accent">própria forma</span> de construir software.
         </Reveal>
         <Reveal delay={0.1}>
           <p className="mt-4 max-w-xl text-muted">{izanagi.pitch}</p>

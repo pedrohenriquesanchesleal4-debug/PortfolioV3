@@ -1,13 +1,15 @@
 import { Reveal } from "@/components/animations/Reveal";
 import { certifications, education } from "@/data/experience";
+import { GhostNumber } from "@/components/ui/GhostNumber";
 
 export function EducationCerts() {
   const primary = certifications.find((c) => c.primary);
   const rest = certifications.filter((c) => !c.primary);
 
   return (
-    <section aria-label="Formação e certificações" className="border-y border-border">
-      <div className="mx-auto grid max-w-6xl gap-16 px-6 py-32 lg:grid-cols-2">
+    <section aria-label="Formação e certificações" className="relative overflow-hidden border-y border-border">
+      <GhostNumber n="09" align="right" />
+      <div className="relative mx-auto grid max-w-6xl gap-16 px-6 py-32 lg:grid-cols-2">
         <Reveal>
           <h2 className="font-mono text-xs font-normal text-accent">09 · formação</h2>
           <h3 className="mt-4 text-2xl font-semibold tracking-tight">

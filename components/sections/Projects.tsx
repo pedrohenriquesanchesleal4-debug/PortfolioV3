@@ -1,16 +1,19 @@
 import Link from "next/link";
 import { Reveal } from "@/components/animations/Reveal";
 import { projects } from "@/data/projects";
+import { GhostNumber } from "@/components/ui/GhostNumber";
 
 export function Projects() {
   return (
-    <section id="projetos" className="mx-auto max-w-6xl px-6 py-32">
+    <section id="projetos" className="relative overflow-hidden">
+      <GhostNumber n="04" align="left" />
+      <div className="relative mx-auto max-w-6xl px-6 py-32">
       <Reveal>
         <p className="font-mono text-xs text-accent">04 · projetos</p>
       </Reveal>
       <Reveal delay={0.05}>
         <h2 className="mt-4 max-w-2xl text-3xl font-semibold tracking-tight sm:text-4xl">
-          Poucos projetos. Todos reais.
+          Poucos projetos. <span className="text-accent">Todos reais.</span>
         </h2>
       </Reveal>
 
@@ -76,6 +79,7 @@ export function Projects() {
             </article>
           </Reveal>
         ))}
+      </div>
       </div>
     </section>
   );
